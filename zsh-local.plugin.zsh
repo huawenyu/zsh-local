@@ -684,7 +684,8 @@ is-callable rustc && { export RUST_SRC_PATH=$(rustc --print sysroot)/lib/rustlib
 # Customize to your needs...
 # Tmux recognize
 export TERM=xterm-256color
-export EDITOR='vim'
+export EDITOR='nvim'
+export VISUAL='nvim'
 
 export LIBVIRT_DEFAULT_URI="qemu:///system"
 export PERL_LOCAL_LIB_ROOT="$PERL_LOCAL_LIB_ROOT:$HOME/perl5";
