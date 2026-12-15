@@ -235,6 +235,142 @@ alias vimdiff='icdiff --line-numbers '
 ### vi `o`
 o() { cat /tmp/o }
 
+## Re-eval last cmd, apply <output> to the given command
+#
+# oo                 Capture previous command
+# oo <cmd>           Execute <cmd> once per output line
+# oo -m <cmd>        Execute <cmd> with all output lines
+# oo show            Show captured output
+# oo info            Describe last capture
+# oo -h              Show help (exit 1)
+#
+oo() {
+    local output=/tmp/o
+    local cmd cmd_status line count=0
+    local mode=each
+    local -a lines history_lines
+
+    case "$1" in
+        -h|--help)
+            cat <<'EOF'
+Usage:
+  oo                  Capture previous command
+  oo <cmd>            Execute <cmd> once per output line
+  oo -m <cmd>         Execute <cmd> with all output lines
+  oo show             Show captured output
+  oo info             Describe last capture
+  oo -h               Show help (exit 1)
+
+Examples:
+  git diff --name-only | sort -u
+  oo git add
+
+  git diff --name-only
+  oo -m git add
+EOF
+            return 1
+            ;;
+
+        show)
+            [[ -f $output ]] && cat "$output" || {
+                print "No captured output."
+                return 1
+            }
+            return
+            ;;
+
+        info)
+            [[ -f $output ]] || {
+                print "No captured output."
+                return 1
+            }
+            print "Output: $output"
+            print "Lines:  $(wc -l < "$output")"
+            print "Size:   $(du -h "$output" | awk '{print $1}')"
+            return
+            ;;
+    esac
+
+    if [[ "$1" == "-m" ]]; then
+        mode=multi
+        shift
+    fi
+
+    # Get previous history command, skipping oo invocations
+    history_lines=("${(@f)$(fc -ln -20 -1)}")
+
+    for (( i=${#history_lines}; i>=1; i-- )); do
+        [[ "${history_lines[i]}" == oo(|\ *)* ]] && continue
+        cmd=${history_lines[i]}
+        break
+    done
+
+    [[ -n "$cmd" ]] || {
+        print -P "%F{red}No previous command found.%f"
+        return 1
+    }
+
+    print -P "%F{cyan}▶%f $cmd"
+
+    # Execute and capture stdout
+    eval "$cmd" > "$output"
+    cmd_status=$?
+
+    cat "$output"
+
+    print -P "%F{dim}────────────────────────────%f"
+
+    # Stop if capture command failed
+    if (( cmd_status != 0 )); then
+        print -P "%F{red}✗ Command failed (exit $cmd_status). Skipping processing.%f"
+        return $cmd_status
+    fi
+
+    print -P "%F{green}✓ Captured:%f $output"
+
+    (( $# == 0 )) && return 0
+
+    # Process output
+    print -P "%F{yellow}▶%f Processing ($mode): $*"
+
+    if [[ "$mode" == each ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            [[ -n "$line" ]] || continue
+
+            (( count++ ))
+
+            [[ "$line" == "~/"* ]] && line="$HOME/${line#\~/}"
+            print -P "%F{cyan}▶%f $* ${(q)line}"
+            "$@" "$line"
+            cmd_status=$?
+
+            if (( cmd_status != 0 )); then
+                print -P "%F{red}✗ Failed at line $count (exit $cmd_status):%f $line"
+                print -P "%F{red}✗ Stopped. Remaining lines skipped.%f"
+                return $cmd_status
+            fi
+        done < "$output"
+
+    else
+        lines=("${(@f)$(< "$output")}")
+        (( ${#lines} )) || return 0
+
+        count=${#lines}
+
+        "$@" "${lines[@]}"
+        cmd_status=$?
+
+        if (( cmd_status != 0 )); then
+            print -P "%F{red}✗ Batch processing failed (exit $cmd_status).%f"
+            return $cmd_status
+        fi
+    fi
+
+    print -P "%F{green}✓ Processed $count item(s).%f"
+}
+
+
+# Fzf select a file and saves its full path to /tmp/o.
 fr() {
   local root selected
   root=$(git rev-parse --show-toplevel) || return 1
