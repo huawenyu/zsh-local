@@ -231,6 +231,7 @@ alias motd='run-parts /etc/update-motd.d/'
 alias compdb='compiledb -S -n make -j$(grep -c ^processor /proc/cpuinfo) -C sysinit'
 alias vimdiff='icdiff --line-numbers '
 
+
 ### Get last command output as new command input
 ### vi `o`
 o() { cat /tmp/o }
