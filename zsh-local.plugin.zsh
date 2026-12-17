@@ -236,6 +236,7 @@ alias vimdiff='icdiff --line-numbers '
 ### vi `o`
 o() { cat /tmp/o }
 
+
 ## Re-eval last cmd, apply <output> to the given command
 #
 # oo                 Capture previous command
