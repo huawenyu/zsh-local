@@ -238,8 +238,8 @@ o() { cat /tmp/o }
 ## Re-eval last cmd, apply <output> to the given command
 #
 # oo                 Capture previous command
-# oo <cmd>           Execute <cmd> once per output line
-# oo -m <cmd>        Execute <cmd> with all output lines
+# oo [--] <cmd>      Execute <cmd> once per output line
+# oo -m [--] <cmd>   Execute <cmd> with all output lines
 # oo show            Show captured output
 # oo info            Describe last capture
 # oo -h              Show help (exit 1)
@@ -255,8 +255,8 @@ oo() {
             cat <<'EOF'
 Usage:
   oo                  Capture previous command
-  oo <cmd>            Execute <cmd> once per output line
-  oo -m <cmd>         Execute <cmd> with all output lines
+  oo [--] <cmd>       Execute <cmd> once per output line
+  oo -m [--] <cmd>    Execute <cmd> with all output lines
   oo show             Show captured output
   oo info             Describe last capture
   oo -h               Show help (exit 1)
@@ -296,11 +296,16 @@ EOF
         shift
     fi
 
+    # `--` separates oo's options from the command; do not execute it.
+    if [[ "$1" == "--" ]]; then
+        shift
+    fi
+
     # Get previous history command, skipping oo invocations
     history_lines=("${(@f)$(fc -ln -20 -1)}")
 
     for (( i=${#history_lines}; i>=1; i-- )); do
-        [[ "${history_lines[i]}" == oo(|\ *)* ]] && continue
+        [[ "${history_lines[i]}" == (oo|vi|vim|nvim|vimdiff|less|more|most|man|top|htop|btop|lazygit|tig|gitui|ranger|yazi|nnn|lf|mc|nmtui|alsamixer|tmux|zellij|fzf|sk|navi|gdb)(|\ *)* ]] && continue
         cmd=${history_lines[i]}
         break
     done
