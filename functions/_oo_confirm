@@ -1,0 +1,15 @@
+# vim: ft=zsh
+# vim: set copyindent preserveindent et sts=0 sw=4 ts=4 :
+#
+
+    local reply
+    (( ${_oo_confirm_all:-0} )) && return 0
+    { : < /dev/tty } 2>/dev/null || return 1
+    print -n -P "%F{yellow}$1 [y/N/a]%f " > /dev/tty
+    read -k 1 reply < /dev/tty || return 1
+    print > /dev/tty
+    case "$reply" in
+        y|Y) return 0 ;;
+        a|A) _oo_confirm_all=1; return 0 ;;
+        *) return 1 ;;
+    esac

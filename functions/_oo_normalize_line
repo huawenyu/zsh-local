@@ -1,0 +1,23 @@
+# vim: ft=zsh
+# vim: set copyindent preserveindent et sts=0 sw=4 ts=4 :
+#
+
+    local line="$1"
+    case "$line" in
+        *\\)
+            line="${line%\\}"
+            line="${line%"${line##*[![:space:]]}"}"
+            ;;
+    esac
+    local -a words
+    words=("${(@Q)${(z)line}}")
+    if (( ${#words} == 1 )); then
+        line="${words[1]}"
+        case "$line" in
+            '$HOME') line="$HOME" ;;
+            '$HOME'/*) line="$HOME/${line#\$HOME/}" ;;
+            '~') line="$HOME" ;;
+            '~/'*) line="$HOME/${line#\~/}" ;;
+        esac
+    fi
+    REPLY="$line"

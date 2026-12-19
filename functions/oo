@@ -1,0 +1,253 @@
+# vim: ft=zsh
+# vim: set copyindent preserveindent et sts=0 sw=4 ts=4 :
+#
+# oo [-y] [--] <cmd>  Execute <cmd> once per output line
+# oo -m [-y] [--] <cmd>
+#                     Execute <cmd> with all output lines
+# oo show            Show captured output
+# oo info            Describe last capture
+# oo -h              Show help (exit 1)
+#
+# -y, --yes feeds one "y" per line to the child's stdin, for commands which
+# ask for confirmation. On failure, oo asks on the terminal whether to
+# continue; answer "a" to accept all further questions. Without a terminal
+# it stops as before. Interactive commands read from the terminal when one
+# is available. Lines that are a single shell word are unquoted and a
+# leading $HOME or ~ is expanded; other lines are passed literally. A "{}"
+# in the command is replaced by the line, or by all lines with -m, instead
+# of appending it.
+
+    local output=/tmp/o
+    local cmd cmd_status line count=0 failed=0 last_status=0 child_tty=0
+    local mode=each
+    local yes=0 yes_input=""
+    local arg has_placeholder=0
+    local -a lines history_lines normalized cmd_args=() expanded=()
+    _oo_confirm_all=0
+
+    case "$1" in
+        -h|--help)
+            cat <<'EOF'
+Usage:
+  oo                  Capture previous command
+  oo [-y] [--] <cmd>  Execute <cmd> once per output line
+  oo -m [-y] [--] <cmd>
+                      Execute <cmd> with all output lines
+  oo show             Show captured output
+  oo info             Describe last capture
+  oo -h               Show help (exit 1)
+
+-y, --yes feeds one "y" per line to the child's stdin, for commands which
+ask for confirmation. On failure, oo asks whether to continue (terminal
+required); answer "a" to accept all further questions. Interactive commands
+read from the terminal when one is available. Lines that are a single shell
+word are unquoted and a leading $HOME or ~ is expanded; other lines are
+passed literally. A "{}" in the command is replaced by the line, or by all
+lines with -m, instead of appending it.
+
+Examples:
+  git diff --name-only | sort -u
+  oo git add
+
+  git diff --name-only
+  oo -m git add
+EOF
+            return 1
+            ;;
+
+        show)
+            [[ -f $output ]] && cat "$output" || {
+                print "No captured output."
+                return 1
+            }
+            return
+            ;;
+
+        info)
+            [[ -f $output ]] || {
+                print "No captured output."
+                return 1
+            }
+            print "Output: $output"
+            print "Lines:  $(wc -l < "$output")"
+            print "Size:   $(du -h "$output" | awk '{print $1}')"
+            return
+            ;;
+    esac
+
+    # Parse oo's own options; "--" ends them.
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -y|--yes)
+                yes=1
+                shift
+                ;;
+            -m)
+                mode=multi
+                shift
+                ;;
+            --)
+                shift
+                break
+                ;;
+            *)
+                break
+                ;;
+        esac
+    done
+
+    # A "{}" in the command is replaced by the line, or by all lines with
+    # -m, instead of appending it.
+    for arg in "$@"; do
+        cmd_args+=("$arg")
+        [[ "$arg" == *"{}"* ]] && has_placeholder=1
+    done
+
+    # Get previous history command, skipping oo invocations
+    history_lines=("${(@f)$(fc -ln -20 -1)}")
+
+    for (( i=${#history_lines}; i>=1; i-- )); do
+        [[ "${history_lines[i]}" == (oo|vi|vim|nvim|vimdiff|less|more|most|man|top|htop|btop|lazygit|tig|gitui|ranger|yazi|nnn|lf|mc|nmtui|alsamixer|tmux|zellij|fzf|sk|navi|gdb)(|\ *)* ]] && continue
+        cmd=${history_lines[i]}
+        break
+    done
+
+    [[ -n "$cmd" ]] || {
+        print -P "%F{red}No previous command found.%f"
+        return 1
+    }
+
+    print -P "%F{cyan}▶%f $cmd"
+
+    # Execute and capture stdout
+    eval "$cmd" > "$output"
+    cmd_status=$?
+
+    cat "$output"
+
+    print -P "%F{dim}────────────────────────────%f"
+
+    # Stop if capture command failed
+    if (( cmd_status != 0 )); then
+        if (( $# == 0 )); then
+            print -P "%F{red}✗ Command failed (exit $cmd_status). Skipping processing.%f"
+            return $cmd_status
+        fi
+        print -P "%F{red}✗ Command failed (exit $cmd_status).%f"
+        _oo_confirm "Process captured output anyway?" || {
+            print -P "%F{red}✗ Skipping processing.%f"
+            return $cmd_status
+        }
+    fi
+
+    print -P "%F{green}✓ Captured:%f $output"
+
+    (( $# == 0 )) && return 0
+
+    # Process output
+    print -P "%F{yellow}▶%f Processing ($mode): $*"
+
+    if [[ "$mode" == each ]]; then
+        # The loop reads the capture file; interactive children must read
+        # the controlling terminal instead, or they would consume the
+        # captured lines.
+        { : < /dev/tty } 2>/dev/null && child_tty=1
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            [[ -n "$line" ]] || continue
+
+            (( count++ ))
+
+            [[ "$line" == "~/"* ]] && line="$HOME/${line#\~/}"
+            _oo_normalize_line "$line"
+            line="$REPLY"
+            if (( has_placeholder )); then
+              expanded=()
+              for arg in "${cmd_args[@]}"; do
+                  expanded+=("${arg//\{\}/$line}")
+              done
+              print -P "%F{cyan}▶%f ${(q)expanded}"
+              if (( yes )); then
+                  "${expanded[@]}" <<< "y"
+              elif (( child_tty )); then
+                  "${expanded[@]}" < /dev/tty
+              else
+                  "${expanded[@]}"
+              fi
+            else
+              print -P "%F{cyan}▶%f $* ${(q)line}"
+              if (( yes )); then
+                  "$@" "$line" <<< "y"
+              elif (( child_tty )); then
+                  "$@" "$line" < /dev/tty
+              else
+                  "$@" "$line"
+              fi
+            fi
+            cmd_status=$?
+
+            if (( cmd_status != 0 )); then
+                print -P "%F{red}✗ Failed at line $count (exit $cmd_status):%f $line"
+                (( failed++ ))
+                last_status=$cmd_status
+                _oo_confirm "Continue with remaining lines?" || {
+                    print -P "%F{red}✗ Stopped. Remaining lines skipped.%f"
+                    return $cmd_status
+                }
+            fi
+        done < "$output"
+
+    else
+        lines=("${(@f)$(< "$output")}")
+        (( ${#lines} )) || return 0
+
+        normalized=()
+        for line in "${lines[@]}"; do
+            _oo_normalize_line "$line"
+            normalized+=("$REPLY")
+        done
+        lines=("${normalized[@]}")
+        count=${#lines}
+
+        if (( yes )); then
+            yes_input=""
+            for line in "${lines[@]}"; do
+                yes_input+="y"$'\n'
+            done
+        fi
+
+        if (( has_placeholder )); then
+            expanded=()
+            for arg in "${cmd_args[@]}"; do
+                if [[ "$arg" == *"{}"* ]]; then
+                    for line in "${lines[@]}"; do
+                        expanded+=("${arg//\{\}/$line}")
+                    done
+                else
+                    expanded+=("$arg")
+                fi
+            done
+            if (( yes )); then
+                "${expanded[@]}" <<< "$yes_input"
+            else
+                "${expanded[@]}"
+            fi
+        else
+            if (( yes )); then
+                "$@" "${lines[@]}" <<< "$yes_input"
+            else
+                "$@" "${lines[@]}"
+            fi
+        fi
+        cmd_status=$?
+
+        if (( cmd_status != 0 )); then
+            print -P "%F{red}✗ Batch processing failed (exit $cmd_status).%f"
+            return $cmd_status
+        fi
+    fi
+
+    if (( failed )); then
+        print -P "%F{yellow}✓ Processed $count item(s), $failed failed.%f"
+        return $last_status
+    fi
+    print -P "%F{green}✓ Processed $count item(s).%f"
